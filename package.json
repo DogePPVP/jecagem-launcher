@@ -7,9 +7,60 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "instaladores": "electron-builder --linux deb --win nsis --x64 --publish never"
   },
   "devDependencies": {
-    "electron": "^45.8.3"
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  },
+  "homepage": "https://github.com/DogePPVP/jecagem-launcher",
+  "author": {
+    "name": "DogePPVP",
+    "email": "DogePPVP@users.noreply.github.com"
+  },
+  "build": {
+    "appId": "io.github.dogeppvp.jecagem",
+    "productName": "Jecagem",
+    "directories": {
+      "output": "instaladores"
+    },
+    "files": [
+      "src/**",
+      "ui/**",
+      "config.json"
+    ],
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
+    "icon": "ui/icones/jecagem-512.png",
+    "linux": {
+      "target": "deb",
+      "executableName": "jecagem",
+      "category": "Game",
+      "synopsis": "Launcher para o Minecraft Java",
+      "artifactName": "jecagem_${version}_${arch}.${ext}",
+      "desktop": {
+        "entry": {
+          "Name": "Jecagem",
+          "StartupWMClass": "jecagem"
+        }
+      }
+    },
+    "win": {
+      "target": "nsis",
+      "artifactName": "Jecagem-Instalador-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": [
+        "pt_BR"
+      ],
+      "language": "1046",
+      "shortcutName": "Jecagem"
+    }
   }
 }

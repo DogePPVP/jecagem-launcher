@@ -34,6 +34,8 @@ npm start
 
 Run the tests with `npm test`.
 
+Build the Windows (`.exe`) and Debian/Ubuntu (`.deb`) installers with `npm run instaladores`. They are written to the `instaladores` folder. Building the Windows installer on Linux may require Wine.
+
 ## Disclaimer
 
 NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
