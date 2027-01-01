@@ -118,3 +118,13 @@ h1 span { font-weight: 500; }
 .apoio { margin-left: auto; font-size: 12px; color: var(--texto2); text-decoration: underline; text-underline-offset: 3px; }
 .item[aria-expanded=true] { background: var(--alto); }
 #novo-servidor { grid-template-columns: 1fr 1.2fr 150px auto; }
+
+/* PVP */
+#lista.cartoes { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto; gap: 10px; padding: 0; background: none; border: 0; }
+.pvp { display: flex; flex-direction: column; padding: 16px 18px; border-radius: 12px; background: var(--painel); border: 1px solid var(--borda); }
+.pvp[aria-current] { border-color: var(--roxo); }
+.pvp small { color: var(--texto2); font-size: 12px; } .pvp h3 { font-size: 26px; line-height: 1.2; color: var(--texto); }
+#lista .pvp p { padding: 6px 0 10px; text-align: left; }
+.pvp ul { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 0 0 12px; padding: 0; font-size: 13px; }
+.pvp > small:nth-last-child(2) { margin-top: auto; padding-bottom: 8px; }
+#lista .pvp-nota { grid-column: 1 / -1; padding: 0 4px; text-align: left; font-size: 12px; }

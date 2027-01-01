@@ -38,6 +38,7 @@
     <div class="filtros">
       <div class="abas" role="radiogroup" aria-label="Tipo de versão">
         <button role="radio" data-tipo="release">Oficiais</button>
+        <button role="radio" data-tipo="pvp">PVP</button>
         <button role="radio" data-tipo="snapshot">Snapshots</button>
         <button role="radio" data-tipo="old">Antigas</button>
       </div>
@@ -77,7 +78,7 @@
       <button class="principal" id="abrir-ms">Abrir página da Microsoft</button>
       <button class="leve" id="desistir">Cancelar</button>
     </div>
-    <div data-passo="dentro" hidden><h2 id="quem"></h2><p>Conta verificada. Você também pode jogar sem internet.</p><button class="leve" id="sair">Sair da conta</button></div>
+    <div data-passo="dentro" hidden><h2 id="quem"></h2><p>Conta verificada. Você também pode jogar sem internet.</p><p id="sem-chaveiro" hidden>Seu sistema não tem um chaveiro para guardar a conta com segurança. Você precisará entrar de novo quando fechar o launcher.</p><button class="leve" id="sair">Sair da conta</button></div>
     <p class="erro" id="login-erro" role="alert"></p>
   </section>
 
@@ -88,6 +89,7 @@
       <input id="memoria" type="range" min="1024" step="512"><small id="memoria-nota"></small></div>
     <label class="linha"><span>Fechar o launcher quando o jogo abrir<small>Libera memória para o jogo, e o launcher volta quando você fechar o Minecraft</small></span><input id="fechar-jogar" type="checkbox" class="chave"></label>
     <div class="linha"><span>Pasta Jecagem<small>Cada versão tem a sua, com mundos, texturas e mods</small></span><button class="leve" id="pasta">Abrir pasta</button></div>
+    <div class="linha"><small>O Jecagem não é um produto oficial do Minecraft. Não é aprovado pela Mojang ou pela Microsoft, nem associado a elas.</small></div>
   </section>
 </main>
 

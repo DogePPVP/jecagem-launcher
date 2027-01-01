@@ -9,6 +9,7 @@ async function pedir(nome, arg) {
   if (r.error) throw new Error(r.error);
   return r.value;
 }
+const marcar = (el, on, valor = 'true') => (on ? el.setAttribute('aria-current', valor) : el.removeAttribute('aria-current'));
 const dataLonga = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long' });
 const dataCurta = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' });
 const quando = (f, v) => f.format(new Date(v.date));
@@ -19,11 +20,11 @@ const TITULOS = { jogar: 'Jogar', versoes: 'Versões', servidores: 'Servidores',
 async function abrir(nome) {
   estado.pagina = nome;
   for (const p of document.querySelectorAll('.pagina')) p.hidden = p.id !== 'p-' + nome;
-  for (const b of document.querySelectorAll('[data-ir]')) b.toggleAttribute('aria-current', b.dataset.ir === nome);
+  for (const b of document.querySelectorAll('[data-ir]')) marcar(b, b.dataset.ir === nome, 'page');
   guiar();
   $('titulo').textContent = TITULOS[nome];
   Palco.mostrar(nome === 'jogar');
-  if (nome === 'versoes') { trocarTipo(estado.v ? familia(estado.v) : 'release'); document.querySelector('.item[aria-current]')?.scrollIntoView({ block: 'center' }); }
+  if (nome === 'versoes') { trocarTipo(estado.mod === 'pvp' ? 'pvp' : estado.v ? familia(estado.v) : 'release'); document.querySelector('.item[aria-current]')?.scrollIntoView({ block: 'center' }); }
   if (nome === 'conta' && !estado.entrando) { $('login-erro').textContent = ''; passo(estado.account ? 'dentro' : 'id'); }
   if (nome === 'servidores') { $('s-erro').textContent = ''; opcoesVersao(); listarServidores(await pedir('servers')); }
   if (nome === 'ajustes') { livre = await pedir('free'); notaMemoria(); }
@@ -34,7 +35,7 @@ for (const b of document.querySelectorAll('[data-ir]')) b.onclick = () => abrir(
 $('escolher').onclick = () => abrir(estado.pagina === 'versoes' ? 'jogar' : 'versoes');
 
 // Versões
-const MODS = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' };
+const MODS = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', pvp: 'PVP' };
 const comMod = (id, mod) => id + (mod ? ' ' + MODS[mod] : '');
 const pronta = (v, mod) => (mod ? v.mods.includes(mod) : v.installed);
 function escolher(v, mod = '') {
@@ -51,13 +52,41 @@ function mostrarTema(id) {
   d.firstElementChild.textContent = t.nome;
   d.lastElementChild.replaceChildren(...t.novidades.map((n) => { const li = document.createElement('li'); li.textContent = n; return li; }));
 }
+// Aba PVP: versões prontas para combate, cada uma com seu pacote de mods.
+const PVP = {
+  '1.8.9': ['PVP clássico', 'Combate rápido, sem espera entre os golpes. É a versão usada na maioria dos servidores de PVP.', ['Teclas e CPS na tela', 'Armadura e poções na tela', 'Mira personalizada', 'Animações da 1.7', 'Hitbox colorida', 'Correr automático', 'Zoom', 'Mais FPS']],
+  '26.4.1': ['PVP moderno', 'O combate atual do Minecraft, com os mesmos recursos e mais desempenho.', ['Teclas e CPS na tela', 'Armadura e poções na tela', 'Mira personalizada', 'Animações clássicas', 'Hitbox colorida', 'Correr automático', 'Zoom', 'Mais FPS']],
+};
+async function listarPvp() {
+  const packs = await pedir('pvp');
+  if (estado.tipo !== 'pvp') return;
+  const cria = (tag, texto, classe) => { const e = document.createElement(tag); e.textContent = texto; if (classe) e.className = classe; return e; };
+  const cartoes = packs.flatMap((p) => {
+    const v = estado.todas.find((x) => x.id === p.mc);
+    if (!v) return [];
+    const [nome, texto, recursos] = PVP[p.mc] || ['PVP', '', []];
+    const c = document.createElement('article'), lista = document.createElement('ul'), b = document.createElement('button');
+    const escolhida = estado.v?.id === v.id && estado.mod === 'pvp';
+    c.className = 'pvp'; marcar(c, escolhida);
+    lista.append(...recursos.map((r) => cria('li', r)));
+    b.className = 'principal'; b.textContent = escolhida ? 'Escolhida' : 'Escolher'; b.setAttribute('aria-label', `${b.textContent}: ${nome} ${p.mc}`);
+    b.onclick = () => { escolher(v, 'pvp'); abrir('jogar'); };
+    c.append(cria('small', nome), cria('h3', p.mc), cria('p', texto), lista, cria('small', `${p.loader} com ${p.count} mods, ${v.mods.includes('pvp') ? 'baixado' : mb(p.size) + ' MB'}`), b);
+    return [c];
+  });
+  const nota = cria('p', 'No jogo, aperte Shift direito para ligar os mods, mudar de lugar e ajustar cada um. A 1.8.9 só abre com conta Microsoft. Alguns servidores proíbem certos mods, então confira as regras antes de jogar.', 'pvp-nota');
+  $('lista').replaceChildren(...(cartoes.length ? [...cartoes, nota] : [cria('p', 'Conecte-se à internet para carregar as versões.')]));
+}
 function listar() {
+  const pvp = estado.tipo === 'pvp';
+  $('busca').hidden = pvp; $('lista').classList.toggle('cartoes', pvp);
+  if (pvp) return listarPvp();
   const q = $('busca').value.trim().toLowerCase();
   const vs = estado.todas.filter((v) => familia(v) === estado.tipo && v.id.toLowerCase().includes(q));
   $('lista').replaceChildren(...vs.map((v) => {
     const b = document.createElement('button'), n = document.createElement('b'), t = document.createElement('em'), d = document.createElement('span');
     b.className = 'item'; n.textContent = v.id; t.textContent = [v.installed && 'Original', ...v.mods.map((m) => MODS[m])].filter(Boolean).join(', '); d.textContent = quando(dataCurta, v);
-    b.toggleAttribute('aria-current', v.id === estado.v?.id);
+    marcar(b, v.id === estado.v?.id);
     b.append(n, t, d); b.setAttribute('aria-expanded', false); b.onclick = () => expandir(b, v);
     return b;
   }));
@@ -75,7 +104,7 @@ async function expandir(linha, v) {
   const opcao = (nome, detalhe, mod) => {
     const b = document.createElement('button'), n = document.createElement('b'), d = document.createElement('small');
     n.textContent = nome; d.textContent = detalhe; b.append(n, d);
-    b.toggleAttribute('aria-current', estado.v?.id === v.id && estado.mod === mod);
+    marcar(b, estado.v?.id === v.id && estado.mod === mod);
     b.onclick = () => { escolher(v, mod); abrir('jogar'); };
     return b;
   };
@@ -104,11 +133,13 @@ function rodape() {
   const v = estado.v, b = $('jogar');
   if (estado.ocupado || !v) return;
   $('nome').textContent = 'Minecraft ' + v.id;
-  $('detalhe').textContent = estado.mod ? 'Com ' + MODS[estado.mod] : quando(dataLonga, v);
+  $('detalhe').textContent = estado.mod === 'pvp' ? 'Pacote PVP' : estado.mod ? 'Com ' + MODS[estado.mod] : quando(dataLonga, v);
   $('escolhida').textContent = comMod(v.id, estado.mod);
-  const bloqueada = !estado.account && !v.demo;
+  // O Forge até a 1.12.2 não abre a demo.
+  const forgeAntigo = estado.mod && /^1\.\d\b|^1\.1[0-2]\b/.test(v.id);
+  const bloqueada = !estado.account && (!v.demo || forgeAntigo);
   b.disabled = bloqueada;
-  $('estado').textContent = bloqueada ? 'Sem demo. Entre na conta para jogar.' : '';
+  $('estado').textContent = bloqueada ? (forgeAntigo ? 'Só com conta. ' : 'Sem demo. ') + 'Entre para jogar.' : '';
   const verbo = estado.account || bloqueada ? 'Jogar' : 'Jogar demo';
   $('jogar-texto').textContent = pronta(v, estado.mod) || bloqueada ? verbo : 'Baixar e ' + verbo.toLowerCase();
 }
@@ -170,9 +201,11 @@ function ocupar(on) {
   estado.ocupado = on;
   $('jogar').classList.toggle('ocupado', on); $('jogar').disabled = on; $('escolher').disabled = on;
   $('cancelar').hidden = !on; $('estado').textContent = ''; cheio(0);
+  for (const b of document.querySelectorAll('.servidor .principal')) b.disabled = on || !estado.account;
 }
 async function jogar(servidor) {
   const v = estado.v;
+  if (!v && !estado.todas.length) { avisar(); return carregar(); }
   if (!v || estado.ocupado) return;
   avisar(); ocupar(true); $('jogar-texto').textContent = 'Preparando'; abrir('jogar');
   try {
@@ -193,7 +226,7 @@ function fechou(code) {
 const mb = (n) => Math.round(n / 1e6);
 window.mare.on((e) => {
   if (e.type === 'versions') {
-    if (!e.data) { if (!estado.ocupado) avisar('Sem conexão com a Mojang. As versões já baixadas continuam funcionando.'); return; }
+    if (!e.data) { if (!estado.ocupado && $('aviso').hidden) avisar('Sem conexão com a Mojang. As versões já baixadas continuam funcionando.'); return; }
     if (estado.ocupado) return;
     estado.todas = e.data.list;
     escolher(estado.todas.find((v) => v.id === estado.v?.id), estado.mod);
@@ -231,6 +264,7 @@ function aplicar(s) {
   $('entrar').disabled = $('entrar-codigo').disabled = !s.canLogin;
   $('login-texto').textContent = s.canLogin ? 'Entre com a conta que tem o Minecraft Java. A senha é digitada só na página da Microsoft.' : 'O login ainda não foi ativado neste launcher. Por enquanto, você pode jogar a demo oficial.';
   $('quem').textContent = s.account?.name || '';
+  $('sem-chaveiro').hidden = !s.account || s.account.stored;
   rodape();
 }
 const salvar = async (p) => aplicar(await pedir('save', p));
@@ -270,12 +304,18 @@ async function iniciar() {
   await document.fonts.ready;
   await abrir('jogar');
   document.body.classList.remove('abrindo');
+  await carregar();
+}
+// Sem internet na primeira vez, o botão principal vira "Tentar de novo".
+async function carregar() {
+  const b = $('jogar');
   let v;
+  b.disabled = true; $('nome').textContent = 'Carregando versões';
   try { v = await pedir('versions'); estado.todas = v.list; }
-  catch (e) { $('nome').textContent = 'Versões indisponíveis'; avisar(e.message); }
-  if (!v) return;
+  catch (e) { $('nome').textContent = 'Versões indisponíveis'; $('jogar-texto').textContent = 'Tentar de novo'; b.disabled = false; avisar(e.message); return; }
   if (estado.pagina === 'versoes') listar();
   escolher(v.list.find((x) => x.id === estado.settings.last) || v.list.find((x) => x.id === v.latest.release), estado.settings.lastMod);
   pedir('notes').then(mostrarNotas, () => mostrarNotas([]));
 }
+addEventListener('online', () => { if (!estado.todas.length && !$('jogar').disabled) { avisar(); carregar(); } });
 iniciar();
