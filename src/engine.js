@@ -90,13 +90,17 @@ async function download(f, signal, onBytes) {
   await fsp.mkdir(path.dirname(f.dest), { recursive: true });
   const part = f.dest + '.part';
   await retry(async () => {
-    let got = 0;
+    let got = 0, timer;
+    // O limite é de tempo parado, não do total: conexões lentas também terminam.
+    const idle = new AbortController();
+    const alive = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(new DOMException('Tempo esgotado', 'TimeoutError')), 60000); };
     try {
-      const r = await fetch(f.url, { signal: timed(signal, 600000) });
+      alive();
+      const r = await fetch(f.url, { signal: signal ? AbortSignal.any([signal, idle.signal]) : idle.signal });
       if (!r.ok) throw new Error(`HTTP ${r.status} em ${new URL(f.url).host}`);
       const hash = crypto.createHash('sha1');
       await pipeline(Readable.fromWeb(r.body), async function* (src) {
-        for await (const c of src) { hash.update(c); got += c.length; onBytes(c.length); yield c; }
+        for await (const c of src) { alive(); hash.update(c); got += c.length; onBytes(c.length); yield c; }
       }, fs.createWriteStream(part));
       if (f.sha1 && hash.digest('hex') !== f.sha1) throw new Error('Arquivo corrompido: ' + path.basename(f.dest));
       if (f.exec) await fsp.chmod(part, 0o755);
@@ -105,15 +109,37 @@ async function download(f, signal, onBytes) {
       onBytes(-got);
       await fsp.rm(part, { force: true });
       throw e;
-    }
+    } finally { clearTimeout(timer); }
   }, signal);
 }
 
+// Depois de uma falha, não começa itens novos e espera os que já estavam em andamento.
 async function pool(items, n, fn) {
-  let i = 0;
+  let i = 0, failed = false, error;
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
-    while (i < items.length) await fn(items[i++]);
+    while (i < items.length && !failed) {
+      try { await fn(items[i++]); } catch (e) { if (!failed) { failed = true; error = e; } }
+    }
   }));
+  if (failed) throw error;
+}
+
+// Uma falha cancela os outros downloads, para não continuarem em segundo plano.
+async function downloadAll(files, n, signal, onBytes) {
+  const stop = new AbortController();
+  const sig = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+  await pool(files, n, (f) => download(f, sig, onBytes).catch((e) => { stop.abort(e); throw e; }));
+  signal?.throwIfAborted();
+}
+
+// Alguns jogos antigos escrevem a chave da conta no registro. Apaga no lugar, sem mudar o tamanho do arquivo.
+async function scrubLog(file) {
+  const h = await fsp.open(file, 'r+').catch(() => null);
+  if (!h) return;
+  try {
+    const text = (await h.readFile()).toString('latin1');
+    for (const m of text.matchAll(/(?<=token:)[^:\s)]{8,}|eyJ[\w-]{10,}\.[\w-]+\.[\w-]+/g)) await h.write(Buffer.alloc(m[0].length, '*'), 0, m[0].length, m.index);
+  } finally { await h.close(); }
 }
 
 // Leitor de zip mínimo, só para extrair as bibliotecas nativas das versões antigas.
@@ -260,10 +286,26 @@ class Engine {
     return { out, links };
   }
 
+  // Confere os arquivos essenciais, para consertar o que sumiu ou foi apagado pelo antivírus.
+  async ready(id, meta, sha1) {
+    const mark = await fsp.readFile(this.dir('prontas', id), 'utf8').catch(() => null);
+    if (mark === null || (mark && mark !== sha1)) return false;
+    const { jars, natives } = this.libraries(meta);
+    const files = [...jars, ...natives, { dest: this.dir('versions', id, id + '.jar'), size: meta.downloads.client.size },
+      { dest: this.dir('assets/indexes', meta.assetIndex.id + '.json') }, { dest: this.javaBin(meta.javaVersion?.component || 'jre-legacy') }];
+    return this.intact(files);
+  }
+
+  async intact(files) {
+    const ok = await Promise.all(files.map((f) => fsp.stat(f.dest).then((s) => !f.size || s.size === f.size, () => false)));
+    return !ok.includes(false);
+  }
+
   async install(id, onProgress = () => {}, signal) {
     const meta = await this.meta(id, signal);
     const mark = this.dir('prontas', id);
-    if (await exists(mark)) return meta;
+    const sha1 = crypto.createHash('sha1').update(await fsp.readFile(this.dir('versions', id, id + '.json'))).digest('hex');
+    if (await this.ready(id, meta, sha1)) return meta;
 
     onProgress({ phase: 'preparar', done: 0, total: 0 });
     const files = [];
@@ -304,15 +346,9 @@ class Engine {
       const now = Date.now();
       if (now - last > 120) { last = now; onProgress({ phase: 'baixar', done, total }); }
     };
-    // Uma falha cancela os outros downloads, para não continuarem em segundo plano.
-    const stop = new AbortController();
-    const sig = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
     // Arquivos grandes primeiro: aproveita melhor as conexões paralelas.
     missing.sort((a, b) => b.size - a.size);
-    try {
-      await pool(missing, PARALLEL, (f) => download(f, sig, tick));
-    } catch (e) { stop.abort(e); throw e; }
-    signal?.throwIfAborted();
+    await downloadAll(missing, PARALLEL, signal, tick);
     onProgress({ phase: 'finalizar', done: total, total });
 
     for (const l of java.links) {
@@ -333,7 +369,7 @@ class Engine {
       });
     }
     await fsp.mkdir(path.dirname(mark), { recursive: true });
-    await fsp.writeFile(mark, '');
+    await fsp.writeFile(mark, sha1);
     return meta;
   }
 
@@ -341,6 +377,8 @@ class Engine {
   command(meta, session, { memory, server }) {
     const demo = !session;
     if (demo && !this.hasDemo(meta)) throw new Error('Esta versão não tem demo. Entre com sua conta Microsoft para jogar.');
+    // O Forge até a 1.12.2 se recusa a abrir em modo demo.
+    if (demo && meta.mc && /^1\.\d\b|^1\.1[0-2]\b/.test(meta.mc)) throw new Error('O Forge desta versão não abre a demo. Entre com sua conta Microsoft para jogar.');
     if (demo && server) throw new Error('A demo não entra em servidores. Entre com sua conta Microsoft.');
     const join = server && parseAddress(server);
     const quick = !!join && JSON.stringify(meta.arguments?.game || '').includes('is_quick_play_multiplayer');
@@ -389,8 +427,8 @@ class Engine {
     const child = spawn(bin, args, { cwd, detached: true, stdio: ['ignore', fd, fd] });
     fs.closeSync(fd);
     child.unref();
-    return { child, logFile };
+    return { child, logFile, logs: [logFile, path.join(cwd, 'logs', 'latest.log')] };
   }
 }
 
-module.exports = { Engine, parseAddress, rulesAllow, inside, unzip, getJSON, download, pool };
+module.exports = { Engine, parseAddress, rulesAllow, inside, unzip, getJSON, download, downloadAll, pool, scrubLog };

@@ -3,7 +3,7 @@ const { app, BrowserWindow, ipcMain, shell, safeStorage, nativeTheme } = require
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { Engine, parseAddress } = require('./engine');
+const { Engine, parseAddress, scrubLog } = require('./engine');
 const { Mods, NAMES } = require('./mods');
 const auth = require('./auth');
 
@@ -19,6 +19,8 @@ const base = process.platform === 'win32' ? app.getPath('appData')
 const DATA = process.env.MARE_DATA || path.join(base, 'mare-launcher');
 app.setPath('userData', path.join(DATA, 'janela'));
 // No Linux com Wayland, o ícone da barra de tarefas vem do atalho com este nome: o do .deb ou o que o iniciar.sh cria.
+// No Windows, junta a janela ao atalho fixado na barra de tarefas.
+if (process.platform === 'win32') app.setAppUserModelId('io.github.dogeppvp.jecagem');
 if (process.platform === 'linux') app.setDesktopName(app.isPackaged ? 'jecagem.desktop' : 'jecagem-pasta.desktop');
 
 // A pasta Jecagem fica à vista, na pasta pessoal.
@@ -31,6 +33,13 @@ const maxMemory = Math.max(2048, Math.floor((totalMB - 2048) / 512) * 512);
 const defaults = { theme: 'noite', memory: Math.min(4096, maxMemory), closeOnPlay: true, last: '', lastMod: '' };
 
 const readJSON = (n) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return null; } };
+// Grava ao lado e troca, para uma queda de energia não deixar o arquivo pela metade.
+function writeFile(n, data, opts) {
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(file(n + '.part'), data, opts);
+  fs.renameSync(file(n + '.part'), file(n));
+}
+const isMod = (m) => Object.hasOwn(NAMES, m);
 // ID do aplicativo na Microsoft: cadastrado uma vez por quem mantém o launcher, igual para todos.
 const CLIENT_ID = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, '../config.json'), 'utf8')).microsoftClientId.trim(); } catch { return ''; } })();
 let settings = { ...defaults, ...readJSON('ajustes.json') };
@@ -53,10 +62,9 @@ function saveSettings(patch) {
   if (Number.isInteger(patch.memory)) ok.memory = Math.min(maxMemory, Math.max(1024, patch.memory));
   if (typeof patch.closeOnPlay === 'boolean') ok.closeOnPlay = patch.closeOnPlay;
   if (typeof patch.last === 'string') ok.last = patch.last;
-  if (typeof patch.lastMod === 'string') ok.lastMod = patch.lastMod in NAMES ? patch.lastMod : '';
+  if (typeof patch.lastMod === 'string') ok.lastMod = isMod(patch.lastMod) ? patch.lastMod : '';
   settings = { ...settings, ...ok };
-  fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(file('ajustes.json'), JSON.stringify(settings, null, 2));
+  writeFile('ajustes.json', JSON.stringify(settings, null, 2));
 }
 
 // A conta só vai para o disco cifrada pelo chaveiro do sistema.
@@ -65,7 +73,7 @@ const canStore = () => safeStorage.isEncryptionAvailable()
 function saveSession(s) {
   session = s;
   if (!s) fs.rmSync(file('conta.bin'), { force: true });
-  else if (canStore()) fs.writeFileSync(file('conta.bin'), safeStorage.encryptString(JSON.stringify(s)), { mode: 0o600 });
+  else if (canStore()) writeFile('conta.bin', safeStorage.encryptString(JSON.stringify(s)), { mode: 0o600 });
 }
 function loadSession() {
   if (!fs.existsSync(file('conta.bin'))) return;
@@ -74,8 +82,7 @@ function loadSession() {
 
 function saveServers(list) {
   servers = list;
-  fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(file('servidores.json'), JSON.stringify(servers, null, 2));
+  writeFile('servidores.json', JSON.stringify(servers, null, 2));
   return servers;
 }
 
@@ -84,7 +91,7 @@ function freeMB() {
   catch { return Math.floor(os.freemem() / 1048576); }
 }
 const send = (e) => { if (win && !win.isDestroyed()) win.webContents.send('event', e); };
-const publicState = () => ({ settings, canLogin: !!CLIENT_ID, account: session && { name: session.name }, totalMB, maxMemory, freeMB: freeMB() });
+const publicState = () => ({ settings, canLogin: !!CLIENT_ID, account: session && { name: session.name, stored: canStore() }, totalMB, maxMemory, freeMB: freeMB() });
 
 const handlers = {
   state: () => { const closed = lastExit; lastExit = null; return { ...publicState(), closed }; },
@@ -92,23 +99,24 @@ const handlers = {
   versions: () => engine.versions((v) => send({ type: 'versions', data: v })),
   notes: () => engine.notes(),
   save: (p) => { saveSettings(p || {}); return publicState(); },
+  pvp: () => mods.pvpPacks(),
   loaders: (mc) => mods.options(String(mc)),
   async openVersion({ id, mod }) {
     if (!engine.manifest?.versions.some((v) => v.id === id)) throw new Error('Versão desconhecida.');
-    return shell.openPath(await engine.prepareDir(engine.versionDir(id, NAMES[mod]), mod in NAMES));
+    return shell.openPath(await engine.prepareDir(engine.versionDir(id, isMod(mod) && NAMES[mod]), isMod(mod)));
   },
   supportForge: () => shell.openExternal('https://www.patreon.com/LexManos/'),
   servers: () => servers,
   addServer({ name, address, version, mod }) {
     const { text } = parseAddress(address);
-    return saveServers([...servers, { id: crypto.randomUUID(), name: String(name).trim().slice(0, 40) || text, address: text, version: String(version), mod: mod in NAMES ? mod : '' }]);
+    return saveServers([...servers, { id: crypto.randomUUID(), name: String(name).trim().slice(0, 40) || text, address: text, version: String(version), mod: isMod(mod) ? mod : '' }]);
   },
   removeServer: (id) => saveServers(servers.filter((s) => s.id !== id)),
   cancel: () => job?.abort(new Error('cancelado')),
   minimize: () => win.minimize(),
   close: () => win.close(),
   openFolder: () => { fs.mkdirSync(HOME, { recursive: true }); return shell.openPath(HOME); },
-  openLog: () => shell.openPath(file('ultimo-jogo.log')),
+  openLog: async () => { await scrubLog(file('ultimo-jogo.log')); return shell.openPath(file('ultimo-jogo.log')); },
   openMicrosoft: () => shell.openExternal('https://www.microsoft.com/link'),
   logout: () => { saveSession(null); return publicState(); },
   cancelLogin: () => loginJob?.abort(new Error('cancelado')),
@@ -135,8 +143,12 @@ const handlers = {
       saveSettings({ last: id, lastMod: mod || '' });
       const report = (p) => send({ type: 'progress', ...p });
       const meta = mod ? await mods.install(id, mod, report, job.signal) : await engine.install(id, report, job.signal);
-      if (session) saveSession(await auth.refresh(session));
+      const before = session;
+      const fresh = before && await auth.refresh(before);
       job.signal.throwIfAborted();
+      // Sair ou trocar de conta durante a espera vale mais do que a renovação.
+      if (session !== before) throw new Error('Sua conta mudou. Clique em Jogar de novo.');
+      if (fresh !== before) saveSession(fresh);
       send({ type: 'progress', phase: 'abrir' });
       await watch(await engine.launch(meta, session, { memory: settings.memory, server }));
       return { started: true, playing };
@@ -158,7 +170,7 @@ async function login(getToken) {
 }
 
 // Espera alguns segundos para garantir que o jogo abriu, e só então fecha a janela do launcher.
-function watch({ child, logFile }) {
+function watch({ child, logFile, logs }) {
   return new Promise((resolve, reject) => {
     playing = true;
     let timer = setTimeout(() => {
@@ -167,9 +179,10 @@ function watch({ child, logFile }) {
       if (settings.closeOnPlay) setTimeout(() => { if (playing && win) win.destroy(); }, 700);
     }, 9000);
     child.once('error', (e) => { clearTimeout(timer); playing = false; reject(new Error('O Java não abriu: ' + e.message)); });
-    child.once('exit', (exitCode, signal) => {
+    child.once('exit', async (exitCode, signal) => {
       const code = exitCode ?? signal;
       playing = false;
+      for (const f of logs) await scrubLog(f).catch(() => {});
       const back = waiting;
       waiting = false;
       if (back) { lastExit = { code }; createWindow(); }

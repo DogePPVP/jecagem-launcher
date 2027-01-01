@@ -6,10 +6,13 @@ const MS = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/';
 const SCOPE = 'XboxLive.signin offline_access';
 
 class AuthError extends Error {}
+// Falha passageira do serviço, diferente de uma recusa.
+const busy = (status) => status >= 500 || status === 429;
+function refuse(message, status) { const e = new AuthError(message); e.busy = busy(status); return e; }
 
 async function form(url, data) {
   const r = await fetch(url, { method: 'POST', body: new URLSearchParams(data), signal: AbortSignal.timeout(30000) });
-  return { ok: r.ok, body: await r.json() };
+  return { status: r.status, ok: r.ok, body: await r.json().catch(() => ({})) };
 }
 async function call(url, { body, token } = {}) {
   const r = await fetch(url, {
@@ -28,7 +31,8 @@ async function listen(state) {
   let answer;
   const result = new Promise((resolve) => { answer = resolve; });
   const handle = (req, res) => {
-    const u = new URL(req.url, 'http://localhost'), q = u.searchParams;
+    const u = URL.canParse(req.url, 'http://localhost') ? new URL(req.url, 'http://localhost') : new URL('http://localhost/invalido');
+    const q = u.searchParams;
     // Só vale a resposta do pedido que este launcher fez; outras páginas não conseguem forjar.
     const ours = req.method === 'GET' && u.pathname === '/' && q.get('state') === state;
     const ok = ours && q.has('code');
@@ -87,9 +91,13 @@ async function waitForCode(clientId, dc, signal) {
   while (Date.now() < end) {
     await new Promise((r) => setTimeout(r, wait * 1000));
     signal.throwIfAborted();
-    const { ok, body } = await form(MS + 'token', {
+    const res = await form(MS + 'token', {
       client_id: clientId, device_code: dc.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-    });
+    }).catch(() => null);
+    signal.throwIfAborted();
+    // Uma queda rápida da internet não perde o código que a pessoa está digitando.
+    if (!res || busy(res.status)) continue;
+    const { ok, body } = res;
     if (ok) return body;
     if (body.error === 'slow_down') wait += 5;
     else if (body.error === 'authorization_declined') throw new AuthError('O login foi recusado na página da Microsoft.');
@@ -102,25 +110,25 @@ async function minecraftSession(clientId, ms) {
   const xbl = await call('https://user.auth.xboxlive.com/user/authenticate', { body: {
     Properties: { AuthMethod: 'RPS', SiteName: 'user.auth.xboxlive.com', RpsTicket: 'd=' + ms.access_token },
     RelyingParty: 'http://auth.xboxlive.com', TokenType: 'JWT' } });
-  if (!xbl.ok) throw new AuthError('O Xbox Live não aceitou o login. Tente de novo.');
+  if (!xbl.ok) throw refuse('O Xbox Live não aceitou o login. Tente de novo.', xbl.status);
   const xsts = await call('https://xsts.auth.xboxlive.com/xsts/authorize', { body: {
     Properties: { SandboxId: 'RETAIL', UserTokens: [xbl.body.Token] },
     RelyingParty: 'rp://api.minecraftservices.com/', TokenType: 'JWT' } });
   if (!xsts.ok) {
-    throw new AuthError({
+    throw refuse({
       2148916233: 'Esta conta ainda não tem perfil no Xbox. Crie um em xbox.com e tente de novo.',
       2148916238: 'Conta de menor de idade: um adulto precisa adicioná-la a uma família Microsoft.',
-    }[xsts.body.XErr] || 'O Xbox Live não liberou esta conta.');
+    }[xsts.body.XErr] || 'O Xbox Live não liberou esta conta.', xsts.status);
   }
   const uhs = xsts.body.DisplayClaims.xui[0].uhs;
   const mc = await call('https://api.minecraftservices.com/authentication/login_with_xbox', {
     body: { identityToken: `XBL3.0 x=${uhs};${xsts.body.Token}` } });
   if (mc.status === 403) throw new AuthError('A Mojang ainda não liberou este ID de aplicativo para o login do Minecraft.');
-  if (!mc.ok) throw new AuthError('O serviço do Minecraft não respondeu ao login. Tente mais tarde.');
+  if (!mc.ok) throw refuse('O serviço do Minecraft não respondeu ao login. Tente mais tarde.', mc.status);
   const token = mc.body.access_token;
   const profile = await call('https://api.minecraftservices.com/minecraft/profile', { token });
   if (profile.status === 404) throw new AuthError('Esta conta não tem o Minecraft Java. A demo continua disponível.');
-  if (!profile.ok) throw new AuthError('Não foi possível ler seu perfil do Minecraft. Tente mais tarde.');
+  if (!profile.ok) throw refuse('Não foi possível ler seu perfil do Minecraft. Tente mais tarde.', profile.status);
   return {
     name: profile.body.name, uuid: profile.body.id, token, clientId, xuid: '0',
     expires: Date.now() + mc.body.expires_in * 1000, refresh: ms.refresh_token,
@@ -133,8 +141,14 @@ async function refresh(session) {
   try {
     res = await form(MS + 'token', { client_id: session.clientId, refresh_token: session.refresh, grant_type: 'refresh_token', scope: SCOPE });
   } catch { return session; } // Sem internet: quem já comprovou a compra joga offline.
+  if (busy(res.status)) return session;
   if (!res.ok) throw new AuthError('Seu login expirou. Entre de novo na conta Microsoft.');
-  return minecraftSession(session.clientId, res.body);
+  try { return await minecraftSession(session.clientId, res.body); }
+  catch (e) {
+    // Serviço fora do ar conta como ficar sem internet. Uma recusa de verdade continua barrando.
+    if (e.busy || e.message === 'fetch failed' || e.name === 'TimeoutError') return { ...session, refresh: res.body.refresh_token || session.refresh };
+    throw e;
+  }
 }
 
 module.exports = { browserLogin, startDeviceCode, waitForCode, minecraftSession, refresh, AuthError };
