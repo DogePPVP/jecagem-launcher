@@ -18,6 +18,8 @@ const base = process.platform === 'win32' ? app.getPath('appData')
 // A pasta mantém o nome antigo para não baixar o jogo de novo.
 const DATA = process.env.MARE_DATA || path.join(base, 'mare-launcher');
 app.setPath('userData', path.join(DATA, 'janela'));
+// No Linux com Wayland, o ícone da barra de tarefas vem do atalho com este nome, criado pelo iniciar.sh.
+if (process.platform === 'linux') app.setDesktopName('jecagem.desktop');
 
 // A pasta Jecagem fica à vista, na pasta pessoal.
 const HOME = process.env.MARE_DATA ? path.join(DATA, 'Jecagem') : path.join(os.homedir(), 'Jecagem');
@@ -191,7 +193,7 @@ function createWindow() {
   nativeTheme.themeSource = dark ? 'dark' : 'light';
   win = new BrowserWindow({
     width: 880, height: 540, minWidth: 740, minHeight: 460, frame: false, show: false,
-    backgroundColor: dark ? '#040408' : '#cfd5df', title: 'Jecagem',
+    backgroundColor: dark ? '#040408' : '#cfd5df', title: 'Jecagem', icon: path.join(__dirname, '../ui/icones/jecagem-512.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, spellcheck: false },
   });
   win.removeMenu();
