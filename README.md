@@ -34,6 +34,8 @@ npm start
 
 Run the tests with `npm test`.
 
+The PVP tab installs open-source mods for 1.8.9 (Forge) and 26.4.1 (Fabric), downloaded from Modrinth. The pinned list lives in `src/pvp.json`; refresh it with `node ferramentas/pvp.js`, then test the game.
+
 Build the Windows (`.exe`) and Debian/Ubuntu (`.deb`) installers with `npm run instaladores`. They are written to the `instaladores` folder. Building the Windows installer on Linux may require Wine.
 
 ## Disclaimer
