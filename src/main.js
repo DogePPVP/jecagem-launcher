@@ -18,8 +18,8 @@ const base = process.platform === 'win32' ? app.getPath('appData')
 // A pasta mantém o nome antigo para não baixar o jogo de novo.
 const DATA = process.env.MARE_DATA || path.join(base, 'mare-launcher');
 app.setPath('userData', path.join(DATA, 'janela'));
-// No Linux com Wayland, o ícone da barra de tarefas vem do atalho com este nome, criado pelo iniciar.sh.
-if (process.platform === 'linux') app.setDesktopName('jecagem.desktop');
+// No Linux com Wayland, o ícone da barra de tarefas vem do atalho com este nome: o do .deb ou o que o iniciar.sh cria.
+if (process.platform === 'linux') app.setDesktopName(app.isPackaged ? 'jecagem.desktop' : 'jecagem-pasta.desktop');
 
 // A pasta Jecagem fica à vista, na pasta pessoal.
 const HOME = process.env.MARE_DATA ? path.join(DATA, 'Jecagem') : path.join(os.homedir(), 'Jecagem');
@@ -44,6 +44,8 @@ try {
 } catch (e) { console.error('Não foi possível mover os mundos antigos:', e.message); }
 let servers = readJSON('servidores.json') || [];
 let session = null, win = null, job = null, loginJob = null, playing = false;
+// Enquanto o jogo roda, a janela é fechada para liberar memória e volta quando ele termina.
+let waiting = false, lastExit = null;
 
 function saveSettings(patch) {
   const ok = {};
@@ -85,7 +87,7 @@ const send = (e) => { if (win && !win.isDestroyed()) win.webContents.send('event
 const publicState = () => ({ settings, canLogin: !!CLIENT_ID, account: session && { name: session.name }, totalMB, maxMemory, freeMB: freeMB() });
 
 const handlers = {
-  state: publicState,
+  state: () => { const closed = lastExit; lastExit = null; return { ...publicState(), closed }; },
   free: freeMB,
   versions: () => engine.versions((v) => send({ type: 'versions', data: v })),
   notes: () => engine.notes(),
@@ -137,7 +139,7 @@ const handlers = {
       job.signal.throwIfAborted();
       send({ type: 'progress', phase: 'abrir' });
       await watch(await engine.launch(meta, session, { memory: settings.memory, server }));
-      return { started: true };
+      return { started: true, playing };
     } catch (e) {
       if (job.signal.aborted) return { cancelled: true };
       throw e;
@@ -155,24 +157,28 @@ async function login(getToken) {
   return publicState();
 }
 
-// Espera alguns segundos para garantir que o jogo abriu, e só então libera a memória do launcher.
+// Espera alguns segundos para garantir que o jogo abriu, e só então fecha a janela do launcher.
 function watch({ child, logFile }) {
   return new Promise((resolve, reject) => {
     playing = true;
     let timer = setTimeout(() => {
       timer = null;
       resolve();
-      if (settings.closeOnPlay) setTimeout(() => app.quit(), 700);
+      if (settings.closeOnPlay) setTimeout(() => { if (playing && win) win.destroy(); }, 700);
     }, 9000);
     child.once('error', (e) => { clearTimeout(timer); playing = false; reject(new Error('O Java não abriu: ' + e.message)); });
-    child.once('exit', (code) => {
+    child.once('exit', (exitCode, signal) => {
+      const code = exitCode ?? signal;
       playing = false;
+      const back = waiting;
+      waiting = false;
+      if (back) { lastExit = { code }; createWindow(); }
       if (timer) {
         clearTimeout(timer);
         if (code === 0) return resolve();
         console.error(fs.readFileSync(logFile, 'utf8').slice(-3000));
         reject(new Error('O jogo fechou ao abrir. Veja o registro para saber o motivo.'));
-      } else send({ type: 'closed', code });
+      } else if (!back) send({ type: 'closed', code });
     });
   });
 }
@@ -198,6 +204,7 @@ function createWindow() {
   });
   win.removeMenu();
   win.once('ready-to-show', () => win.show());
+  win.once('closed', () => { win = null; });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.loadFile(path.join(__dirname, '../ui/index.html'), { query: { tema: settings.theme } });
@@ -205,7 +212,10 @@ function createWindow() {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
+  app.on('second-instance', () => {
+    if (win) { win.restore(); win.focus(); }
+    else if (waiting) { waiting = false; createWindow(); }
+  });
   app.whenReady().then(() => { loadSession(); createWindow(); mods.options('').catch(() => {}); });
-  app.on('window-all-closed', () => { job?.abort(new Error('cancelado')); app.quit(); });
+  app.on('window-all-closed', () => { if (playing && settings.closeOnPlay) { waiting = true; return; } job?.abort(new Error('cancelado')); app.quit(); });
 }
