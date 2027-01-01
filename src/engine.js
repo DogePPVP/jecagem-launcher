@@ -189,16 +189,16 @@ class Engine {
     };
   }
 
-  // Notas oficiais das versões, guardadas por 6 horas.
+  // Arte oficial de cada versão, guardada por 6 horas.
   async notes() {
-    const f = this.dir('notas.json');
+    const f = this.dir('artes.json');
     const saved = await fsp.readFile(f, 'utf8').then(JSON.parse).catch(() => null);
     const age = Date.now() - ((await fsp.stat(f).catch(() => null))?.mtimeMs || 0);
     if (saved && age < 6 * 3600e3) return saved;
     try {
       const { entries } = await getJSON(CONTENT + '/v2/javaPatchNotes.json');
-      const list = entries.filter((e) => e.type === 'release' && e.image?.url).slice(0, 6)
-        .map((e) => ({ version: e.version, image: new URL(e.image.url, CONTENT).href }));
+      const list = entries.filter((e) => e.image?.url)
+        .map((e) => ({ version: e.version, release: e.type === 'release', image: new URL(e.image.url, CONTENT).href }));
       await fsp.mkdir(this.root, { recursive: true });
       await fsp.writeFile(f, JSON.stringify(list));
       return list;
