@@ -1,0 +1,15 @@
+{
+  "name": "jecagem",
+  "productName": "Jecagem",
+  "version": "0.1.0",
+  "description": "Launcher leve para as versões oficiais do Minecraft Java",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3"
+  }
+}
