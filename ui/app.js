@@ -177,14 +177,19 @@ async function jogar(servidor) {
   avisar(); ocupar(true); $('jogar-texto').textContent = 'Preparando'; abrir('jogar');
   try {
     const r = await pedir('play', { id: v.id, mod: estado.mod, server: servidor });
-    if (r.started) { v.installed = true; if (estado.mod && !v.mods.includes(estado.mod)) v.mods.push(estado.mod); if (!estado.settings.closeOnPlay) avisar('Minecraft ' + v.id + ' está aberto.'); }
+    if (r.started) { v.installed = true; if (estado.mod && !v.mods.includes(estado.mod)) v.mods.push(estado.mod); if (r.playing && !estado.settings.closeOnPlay) avisar('Minecraft ' + v.id + ' está aberto.'); if (r.playing && estado.settings.closeOnPlay) return; }
     if (r.busy) avisar('O jogo já está aberto.');
-    if (r.started && estado.settings.closeOnPlay) return;
   } catch (e) { avisar(e.message, e.message.includes('registro')); }
   ocupar(false); rodape(); Palco.normal();
 }
 $('jogar').onclick = () => jogar();
 $('cancelar').onclick = () => pedir('cancel');
+// Ao fechar, o jogo devolve o launcher pronto para jogar de novo.
+function fechou(code) {
+  if (code) avisar('O jogo fechou com um erro. Veja o registro para saber o motivo.', true);
+  else avisar();
+  if (estado.ocupado) { ocupar(false); rodape(); Palco.normal(); }
+}
 const mb = (n) => Math.round(n / 1e6);
 window.mare.on((e) => {
   if (e.type === 'versions') {
@@ -195,7 +200,7 @@ window.mare.on((e) => {
     if (estado.pagina === 'versoes') listar();
   }
   if (e.type === 'code') $('codigo').textContent = e.code;
-  if (e.type === 'closed' && e.code) avisar('O jogo fechou com um erro. Veja o registro para saber o motivo.', true);
+  if (e.type === 'closed') fechou(e.code);
   if (e.type !== 'progress' || !estado.ocupado) return;
   if (e.phase === 'baixar' && e.total) {
     const f = Math.min(1, e.done / e.total);
@@ -259,7 +264,9 @@ $('minimizar').onclick = () => pedir('minimize');
 $('fechar').onclick = () => pedir('close');
 
 async function iniciar() {
-  aplicar(await pedir('state'));
+  const s = await pedir('state');
+  aplicar(s);
+  if (s.closed) fechou(s.closed.code);
   await document.fonts.ready;
   await abrir('jogar');
   document.body.classList.remove('abrindo');
