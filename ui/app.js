@@ -1,7 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const raiz = document.documentElement;
-const estado = { todas: [], v: null, mod: '', tipo: 'release', settings: {}, account: null, ocupado: false, pagina: 'jogar' };
+const estado = { todas: [], artes: new Map(), v: null, mod: '', tipo: 'release', settings: {}, account: null, ocupado: false, pagina: 'jogar' };
 raiz.dataset.tema = new URLSearchParams(location.search).get('tema') === 'nevoa' ? 'nevoa' : 'noite';
 
 async function pedir(nome, arg) {
@@ -41,7 +41,15 @@ function escolher(v, mod = '') {
   if (estado.ocupado || !v) return;
   const mudou = estado.v?.id !== v.id || estado.mod !== mod;
   estado.v = v; estado.mod = mod; rodape();
-  if (mudou) { Palco.versao(v.id + mod); pedir('save', { last: v.id, lastMod: mod }); }
+  if (mudou) { Palco.versao(v.id, estado.artes.get(v.id)); mostrarTema(v.id); pedir('save', { last: v.id, lastMod: mod }); }
+}
+function mostrarTema(id) {
+  const t = Temas.achar(id), d = $('novidades');
+  d.hidden = !t;
+  document.querySelector('.palco').style.setProperty('--tom', t?.tom || '');
+  if (!t) return;
+  d.firstElementChild.textContent = t.nome;
+  d.lastElementChild.replaceChildren(...t.novidades.map((n) => { const li = document.createElement('li'); li.textContent = n; return li; }));
 }
 function listar() {
   const q = $('busca').value.trim().toLowerCase();
@@ -139,7 +147,9 @@ $('novo-servidor').onsubmit = async (ev) => {
 
 // Atualizações: notas oficiais da Mojang. Clicar escolhe a versão.
 function mostrarNotas(notas) {
-  const itens = notas.map((n) => [n, estado.todas.find((v) => v.id === n.version)]).filter(([, v]) => v).slice(0, 3);
+  estado.artes = new Map(notas.map((n) => [n.version, n.image]));
+  if (estado.v) Palco.arte(estado.artes.get(estado.v.id));
+  const itens = notas.filter((n) => n.release).map((n) => [n, estado.todas.find((v) => v.id === n.version)]).filter(([, v]) => v).slice(0, 3);
   document.querySelector('aside').hidden = !itens.length;
   $('p-jogar').style.gridTemplateColumns = itens.length ? '' : '1fr';
   $('notas').replaceChildren(...itens.map(([n, v]) => {
