@@ -1,0 +1,264 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const raiz = document.documentElement;
+const estado = { todas: [], v: null, mod: '', tipo: 'release', settings: {}, account: null, ocupado: false, pagina: 'jogar' };
+raiz.dataset.tema = new URLSearchParams(location.search).get('tema') === 'nevoa' ? 'nevoa' : 'noite';
+
+async function pedir(nome, arg) {
+  const r = await window.mare[nome](arg);
+  if (r.error) throw new Error(r.error);
+  return r.value;
+}
+const dataLonga = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long' });
+const dataCurta = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' });
+const quando = (f, v) => f.format(new Date(v.date));
+const familia = (v) => (v.type.startsWith('old') ? 'old' : v.type);
+
+// Páginas
+const TITULOS = { jogar: 'Jogar', versoes: 'Versões', servidores: 'Servidores', conta: 'Conta', ajustes: 'Ajustes' };
+async function abrir(nome) {
+  estado.pagina = nome;
+  for (const p of document.querySelectorAll('.pagina')) p.hidden = p.id !== 'p-' + nome;
+  for (const b of document.querySelectorAll('[data-ir]')) b.toggleAttribute('aria-current', b.dataset.ir === nome);
+  guiar();
+  $('titulo').textContent = TITULOS[nome];
+  Palco.mostrar(nome === 'jogar');
+  if (nome === 'versoes') { trocarTipo(estado.v ? familia(estado.v) : 'release'); document.querySelector('.item[aria-current]')?.scrollIntoView({ block: 'center' }); }
+  if (nome === 'conta' && !estado.entrando) { $('login-erro').textContent = ''; passo(estado.account ? 'dentro' : 'id'); }
+  if (nome === 'servidores') { $('s-erro').textContent = ''; opcoesVersao(); listarServidores(await pedir('servers')); }
+  if (nome === 'ajustes') { livre = await pedir('free'); notaMemoria(); }
+}
+function guiar() { document.querySelector('.guia').style.transform = `translateY(${document.querySelector('nav [aria-current]').offsetTop}px)`; }
+addEventListener('resize', guiar);
+for (const b of document.querySelectorAll('[data-ir]')) b.onclick = () => abrir(b.dataset.ir);
+$('escolher').onclick = () => abrir(estado.pagina === 'versoes' ? 'jogar' : 'versoes');
+
+// Versões
+const MODS = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' };
+const comMod = (id, mod) => id + (mod ? ' ' + MODS[mod] : '');
+const pronta = (v, mod) => (mod ? v.mods.includes(mod) : v.installed);
+function escolher(v, mod = '') {
+  if (estado.ocupado || !v) return;
+  const mudou = estado.v?.id !== v.id || estado.mod !== mod;
+  estado.v = v; estado.mod = mod; rodape();
+  if (mudou) { Palco.versao(v.id + mod); pedir('save', { last: v.id, lastMod: mod }); }
+}
+function listar() {
+  const q = $('busca').value.trim().toLowerCase();
+  const vs = estado.todas.filter((v) => familia(v) === estado.tipo && v.id.toLowerCase().includes(q));
+  $('lista').replaceChildren(...vs.map((v) => {
+    const b = document.createElement('button'), n = document.createElement('b'), t = document.createElement('em'), d = document.createElement('span');
+    b.className = 'item'; n.textContent = v.id; t.textContent = [v.installed && 'Original', ...v.mods.map((m) => MODS[m])].filter(Boolean).join(', '); d.textContent = quando(dataCurta, v);
+    b.toggleAttribute('aria-current', v.id === estado.v?.id);
+    b.append(n, t, d); b.setAttribute('aria-expanded', false); b.onclick = () => expandir(b, v);
+    return b;
+  }));
+  if (!vs.length) { const p = document.createElement('p'); p.textContent = estado.todas.length ? 'Nenhuma versão encontrada. Tente outro número ou outra categoria.' : 'Conecte-se à internet para carregar as versões.'; $('lista').append(p); }
+  $('lista').scrollTop = 0;
+}
+// Clicar numa versão abre as opções dela: original ou com modificações.
+async function expandir(linha, v) {
+  const aberta = document.querySelector('.opcoes');
+  const fechar = aberta?.previousElementSibling === linha;
+  aberta?.previousElementSibling.setAttribute('aria-expanded', false); aberta?.remove();
+  if (fechar) return;
+  linha.setAttribute('aria-expanded', true);
+  const painel = document.createElement('div'); painel.className = 'opcoes';
+  const opcao = (nome, detalhe, mod) => {
+    const b = document.createElement('button'), n = document.createElement('b'), d = document.createElement('small');
+    n.textContent = nome; d.textContent = detalhe; b.append(n, d);
+    b.toggleAttribute('aria-current', estado.v?.id === v.id && estado.mod === mod);
+    b.onclick = () => { escolher(v, mod); abrir('jogar'); };
+    return b;
+  };
+  const nota = document.createElement('p'); nota.textContent = 'Procurando modificações';
+  painel.append(opcao('Original', v.installed ? 'Baixada' : 'Sem modificações', ''), nota);
+  linha.after(painel); painel.scrollIntoView({ block: 'nearest' });
+  try {
+    const { options, failed } = await pedir('loaders', v.id);
+    nota.before(...options.map((o) => opcao(o.name, o.version, o.kind)));
+    nota.textContent = failed.length ? `Sem resposta de ${failed.join(' e ')}. Tente de novo mais tarde.` : options.length ? '' : 'Nenhuma modificação disponível para esta versão.';
+    if (options.some((o) => o.kind === 'forge')) {
+      const a = document.createElement('button'); a.className = 'apoio'; a.textContent = 'Apoiar o projeto Forge'; a.onclick = () => pedir('supportForge'); painel.append(a);
+    }
+  } catch (e) { nota.textContent = e.message; }
+  painel.scrollIntoView({ block: 'nearest' });
+}
+function trocarTipo(tipo) {
+  estado.tipo = tipo;
+  for (const b of document.querySelectorAll('[data-tipo]')) b.setAttribute('aria-checked', b.dataset.tipo === tipo);
+  listar();
+}
+for (const b of document.querySelectorAll('[data-tipo]')) b.onclick = () => trocarTipo(b.dataset.tipo);
+$('busca').oninput = listar;
+
+function rodape() {
+  const v = estado.v, b = $('jogar');
+  if (estado.ocupado || !v) return;
+  $('nome').textContent = 'Minecraft ' + v.id;
+  $('detalhe').textContent = estado.mod ? 'Com ' + MODS[estado.mod] : quando(dataLonga, v);
+  $('escolhida').textContent = comMod(v.id, estado.mod);
+  const bloqueada = !estado.account && !v.demo;
+  b.disabled = bloqueada;
+  $('estado').textContent = bloqueada ? 'Sem demo. Entre na conta para jogar.' : '';
+  const verbo = estado.account || bloqueada ? 'Jogar' : 'Jogar demo';
+  $('jogar-texto').textContent = pronta(v, estado.mod) || bloqueada ? verbo : 'Baixar e ' + verbo.toLowerCase();
+}
+
+// Servidores
+function opcoesVersao() {
+  const vs = estado.todas.filter((v) => v.type === 'release');
+  if (estado.v && !vs.includes(estado.v)) vs.unshift(estado.v);
+  // Combinações com modificação aparecem depois de baixadas ou escolhidas.
+  const op = (v, mod) => new Option(comMod(v.id, mod), v.id + '/' + mod, false, v === estado.v && mod === estado.mod);
+  $('s-versao').replaceChildren(...vs.flatMap((v) => [op(v, ''), ...new Set([...v.mods, ...(v === estado.v && estado.mod ? [estado.mod] : [])])].map((x) => (typeof x === 'string' ? op(v, x) : x))));
+}
+function listarServidores(lista) {
+  $('s-conta').hidden = !!estado.account;
+  $('servidores').replaceChildren(...lista.map((s) => {
+    const d = document.createElement('div'), n = document.createElement('b'), i = document.createElement('small'), t = document.createElement('div'), e = document.createElement('button'), r = document.createElement('button');
+    d.className = 'servidor'; n.textContent = s.name; i.textContent = `${s.address}, versão ${comMod(s.version, s.mod)}`; t.append(n, i);
+    r.className = 'leve'; r.textContent = 'Remover'; r.onclick = async () => listarServidores(await pedir('removeServer', s.id));
+    e.className = 'principal'; e.textContent = 'Entrar'; e.disabled = !estado.account || estado.ocupado;
+    e.onclick = () => {
+      const v = estado.todas.find((x) => x.id === s.version);
+      if (!v) return avisar('A versão ' + s.version + ' não está na lista. Remova o servidor e adicione de novo.');
+      escolher(v, s.mod); jogar(s.id);
+    };
+    d.append(t, r, e);
+    return d;
+  }));
+}
+$('novo-servidor').onsubmit = async (ev) => {
+  ev.preventDefault(); $('s-erro').textContent = '';
+  try {
+    listarServidores(await pedir('addServer', { name: $('s-nome').value, address: $('s-ip').value, version: $('s-versao').value.split('/')[0], mod: $('s-versao').value.split('/')[1] }));
+    $('s-nome').value = $('s-ip').value = '';
+  } catch (e) { $('s-erro').textContent = e.message; }
+};
+
+// Atualizações: notas oficiais da Mojang. Clicar escolhe a versão.
+function mostrarNotas(notas) {
+  const itens = notas.map((n) => [n, estado.todas.find((v) => v.id === n.version)]).filter(([, v]) => v).slice(0, 3);
+  document.querySelector('aside').hidden = !itens.length;
+  $('p-jogar').style.gridTemplateColumns = itens.length ? '' : '1fr';
+  $('notas').replaceChildren(...itens.map(([n, v]) => {
+    const b = document.createElement('button'), i = new Image(), t = document.createElement('b'), d = document.createElement('small');
+    b.className = 'nota'; i.alt = ''; i.onerror = () => i.remove(); i.src = n.image; t.textContent = v.id; d.textContent = quando(dataCurta, v);
+    b.append(i, t, d); b.onclick = () => escolher(v);
+    return b;
+  }));
+}
+
+// Jogar
+function avisar(msg, log) { $('aviso').hidden = !msg; $('aviso').firstElementChild.textContent = msg || ''; $('ver-log').hidden = !log; }
+$('pasta-versao').onclick = () => estado.v && pedir('openVersion', { id: estado.v.id, mod: estado.mod });
+$('fechar-aviso').onclick = () => avisar();
+$('ver-log').onclick = () => pedir('openLog');
+const cheio = (f) => { document.querySelector('#jogar i').style.transform = `scaleX(${f})`; };
+function ocupar(on) {
+  estado.ocupado = on;
+  $('jogar').classList.toggle('ocupado', on); $('jogar').disabled = on; $('escolher').disabled = on;
+  $('cancelar').hidden = !on; $('estado').textContent = ''; cheio(0);
+}
+async function jogar(servidor) {
+  const v = estado.v;
+  if (!v || estado.ocupado) return;
+  avisar(); ocupar(true); $('jogar-texto').textContent = 'Preparando'; abrir('jogar');
+  try {
+    const r = await pedir('play', { id: v.id, mod: estado.mod, server: servidor });
+    if (r.started) { v.installed = true; if (estado.mod && !v.mods.includes(estado.mod)) v.mods.push(estado.mod); if (!estado.settings.closeOnPlay) avisar('Minecraft ' + v.id + ' está aberto.'); }
+    if (r.busy) avisar('O jogo já está aberto.');
+    if (r.started && estado.settings.closeOnPlay) return;
+  } catch (e) { avisar(e.message, e.message.includes('registro')); }
+  ocupar(false); rodape(); Palco.normal();
+}
+$('jogar').onclick = () => jogar();
+$('cancelar').onclick = () => pedir('cancel');
+const mb = (n) => Math.round(n / 1e6);
+window.mare.on((e) => {
+  if (e.type === 'versions') {
+    if (!e.data) { if (!estado.ocupado) avisar('Sem conexão com a Mojang. As versões já baixadas continuam funcionando.'); return; }
+    if (estado.ocupado) return;
+    estado.todas = e.data.list;
+    escolher(estado.todas.find((v) => v.id === estado.v?.id), estado.mod);
+    if (estado.pagina === 'versoes') listar();
+  }
+  if (e.type === 'code') $('codigo').textContent = e.code;
+  if (e.type === 'closed' && e.code) avisar('O jogo fechou com um erro. Veja o registro para saber o motivo.', true);
+  if (e.type !== 'progress' || !estado.ocupado) return;
+  if (e.phase === 'baixar' && e.total) {
+    const f = Math.min(1, e.done / e.total);
+    cheio(f); Palco.baixar(f);
+    $('jogar-texto').textContent = `Baixando ${Math.floor(f * 100)}%`;
+    $('estado').textContent = `${mb(e.done)} de ${mb(e.total)} MB`;
+  }
+  if (e.phase === 'mods') { $('jogar-texto').textContent = 'Instalando ' + e.name; $('estado').textContent = 'Pode levar um minuto'; cheio(1); Palco.baixar(1); }
+  if (e.phase === 'finalizar') { $('jogar-texto').textContent = 'Finalizando'; $('estado').textContent = ''; cheio(1); Palco.baixar(1); }
+  if (e.phase === 'abrir') { $('jogar-texto').textContent = 'Abrindo o jogo'; $('cancelar').hidden = true; cheio(1); Palco.lancar(); }
+});
+
+// Ajustes
+let livre = 0;
+function notaMemoria() {
+  const v = +$('memoria').value, gb = (n) => (n / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB';
+  $('memoria-valor').textContent = gb(v);
+  const muito = v + 500 > livre;
+  $('memoria-nota').textContent = muito ? `Há ${gb(livre)} disponíveis agora. Feche outros programas ou escolha menos.` : `Há ${gb(livre)} disponíveis agora.`;
+  $('memoria-nota').classList.toggle('alerta', muito);
+}
+function aplicar(s) {
+  Object.assign(estado, { settings: s.settings, account: s.account });
+  raiz.dataset.tema = s.settings.theme;
+  for (const b of document.querySelectorAll('[data-tema-op]')) b.setAttribute('aria-checked', b.dataset.temaOp === s.settings.theme);
+  $('memoria').max = s.maxMemory; $('memoria').value = s.settings.memory; livre = s.freeMB; notaMemoria();
+  $('fechar-jogar').checked = s.settings.closeOnPlay;
+  $('entrar').disabled = $('entrar-codigo').disabled = !s.canLogin;
+  $('login-texto').textContent = s.canLogin ? 'Entre com a conta que tem o Minecraft Java. A senha é digitada só na página da Microsoft.' : 'O login ainda não foi ativado neste launcher. Por enquanto, você pode jogar a demo oficial.';
+  $('quem').textContent = s.account?.name || '';
+  rodape();
+}
+const salvar = async (p) => aplicar(await pedir('save', p));
+$('memoria').oninput = notaMemoria;
+$('memoria').onchange = () => salvar({ memory: +$('memoria').value });
+$('fechar-jogar').onchange = (e) => salvar({ closeOnPlay: e.target.checked });
+$('pasta').onclick = () => pedir('openFolder');
+for (const b of document.querySelectorAll('[data-tema-op]')) b.onclick = () => {
+  if (b.dataset.temaOp === estado.settings.theme) return;
+  document.startViewTransition(() => salvar({ theme: b.dataset.temaOp }));
+};
+
+// Conta
+function passo(nome) { for (const d of document.querySelectorAll('[data-passo]')) d.hidden = d.dataset.passo !== nome; }
+async function entrar(pedido, tela) {
+  const meu = estado.entrando = {};
+  $('login-erro').textContent = ''; $('codigo').textContent = 'Gerando'; passo(tela);
+  try { const s = await pedir(pedido); aplicar(s); if (estado.entrando === meu) passo('dentro'); }
+  // Uma tentativa cancelada não mexe na tela da tentativa seguinte.
+  catch (e) { if (estado.entrando === meu) { passo('id'); if (e.message !== 'cancelado') $('login-erro').textContent = e.message; } }
+  if (estado.entrando === meu) estado.entrando = null;
+}
+function desistir() { estado.entrando = null; pedir('cancelLogin'); passo('id'); }
+$('entrar').onclick = () => entrar('login', 'navegador');
+$('entrar-codigo').onclick = () => entrar('loginCode', 'codigo');
+$('desistir-navegador').onclick = desistir;
+$('abrir-ms').onclick = () => pedir('openMicrosoft');
+$('desistir').onclick = desistir;
+$('sair').onclick = async () => { aplicar(await pedir('logout')); passo('id'); };
+$('minimizar').onclick = () => pedir('minimize');
+$('fechar').onclick = () => pedir('close');
+
+async function iniciar() {
+  aplicar(await pedir('state'));
+  await document.fonts.ready;
+  await abrir('jogar');
+  document.body.classList.remove('abrindo');
+  let v;
+  try { v = await pedir('versions'); estado.todas = v.list; }
+  catch (e) { $('nome').textContent = 'Versões indisponíveis'; avisar(e.message); }
+  if (!v) return;
+  if (estado.pagina === 'versoes') listar();
+  escolher(v.list.find((x) => x.id === estado.settings.last) || v.list.find((x) => x.id === v.latest.release), estado.settings.lastMod);
+  pedir('notes').then(mostrarNotas, () => mostrarNotas([]));
+}
+iniciar();

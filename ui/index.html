@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="noite">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://launchercontent.mojang.com">
+<title>Jecagem</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body class="abrindo" data-pagina="jogar">
+<nav aria-label="Principal">
+  <svg class="marca" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7 12 12 3 7Z"/><path d="M3 7 12 12V22L3 17Z"/><path d="M21 7 12 12V22L21 17Z"/></svg>
+  <i class="guia" aria-hidden="true"></i>
+  <button data-ir="jogar" aria-label="Jogar" title="Jogar"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z"/></svg></button>
+  <button data-ir="versoes" aria-label="Versões" title="Versões"><svg viewBox="0 0 24 24"><path d="m12 4 8 4-8 4-8-4Zm-8 8 8 4 8-4M4 16l8 4 8-4"/></svg></button>
+  <button data-ir="servidores" aria-label="Servidores" title="Servidores"><svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="6" rx="1.500"/><rect x="4" y="13.500" width="16" height="6" rx="1.500"/><path d="M7.500 7.500h.01M7.500 16.500h.01"/></svg></button>
+  <span class="vao"></span>
+  <button data-ir="conta" aria-label="Conta" title="Conta"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.6 3.5-5 7-5s6.200 1.400 7 5"/></svg></button>
+  <button data-ir="ajustes" aria-label="Ajustes" title="Ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/></svg></button>
+</nav>
+
+<header>
+  <h1><b>Jecagem</b><span id="titulo">Jogar</span></h1>
+  <button id="minimizar" aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+  <button id="fechar" aria-label="Fechar" title="Fechar"><svg viewBox="0 0 12 12"><path d="M2.500 2.500l7 7M9.500 2.500l-7 7"/></svg></button>
+</header>
+
+<main>
+  <section id="p-jogar" class="pagina">
+    <div class="palco">
+      <canvas id="palco" aria-hidden="true"></canvas>
+      <div class="legenda"><h2 id="nome">Carregando versões</h2><p id="detalhe"></p></div>
+    </div>
+    <aside><h3>Atualizações</h3><div id="notas"></div></aside>
+  </section>
+
+  <section id="p-versoes" class="pagina" hidden>
+    <div class="filtros">
+      <div class="abas" role="radiogroup" aria-label="Tipo de versão">
+        <button role="radio" data-tipo="release">Oficiais</button>
+        <button role="radio" data-tipo="snapshot">Snapshots</button>
+        <button role="radio" data-tipo="old">Antigas</button>
+      </div>
+      <input id="busca" type="search" placeholder="Buscar versão" aria-label="Buscar versão" autocomplete="off">
+    </div>
+    <div id="lista"></div>
+  </section>
+
+  <section id="p-servidores" class="pagina" hidden>
+    <form id="novo-servidor">
+      <label>Nome<input id="s-nome" maxlength="40" placeholder="Servidor da galera" autocomplete="off"></label>
+      <label>IP ou endereço<input id="s-ip" required placeholder="jogar.exemplo.com" autocomplete="off" spellcheck="false"></label>
+      <label>Versão<select id="s-versao"></select></label>
+      <button class="principal">Adicionar</button>
+    </form>
+    <p class="erro" id="s-erro" role="alert"></p>
+    <p id="s-conta">Para entrar em servidores, conecte sua conta Microsoft. A demo não tem multiplayer.</p>
+    <div id="servidores"></div>
+  </section>
+
+  <section id="p-conta" class="pagina estreita" hidden>
+    <div data-passo="id">
+      <h2>Conta Microsoft</h2>
+      <p id="login-texto"></p>
+      <button class="principal" id="entrar">Entrar com a Microsoft</button>
+      <button class="leve" id="entrar-codigo">Usar um código</button>
+    </div>
+    <div data-passo="navegador" hidden>
+      <h2>Continue no navegador</h2>
+      <p>Escolha sua conta na página da Microsoft que abriu. O launcher conecta sozinho quando você terminar.</p>
+      <button class="leve" id="desistir-navegador">Cancelar</button>
+    </div>
+    <div data-passo="codigo" hidden>
+      <h2>Confirme na Microsoft</h2>
+      <p>Abra a página da Microsoft e digite este código:</p>
+      <output id="codigo">Gerando</output>
+      <button class="principal" id="abrir-ms">Abrir página da Microsoft</button>
+      <button class="leve" id="desistir">Cancelar</button>
+    </div>
+    <div data-passo="dentro" hidden><h2 id="quem"></h2><p>Conta verificada. Você também pode jogar sem internet.</p><button class="leve" id="sair">Sair da conta</button></div>
+    <p class="erro" id="login-erro" role="alert"></p>
+  </section>
+
+  <section id="p-ajustes" class="pagina estreita" hidden>
+    <div class="linha"><span>Aparência</span>
+      <div class="abas" role="radiogroup" aria-label="Aparência"><button role="radio" data-tema-op="noite">Noite</button><button role="radio" data-tema-op="nevoa">Névoa</button></div></div>
+    <div class="linha coluna"><label for="memoria">Memória do jogo <output id="memoria-valor"></output></label>
+      <input id="memoria" type="range" min="1024" step="512"><small id="memoria-nota"></small></div>
+    <label class="linha"><span>Fechar o launcher quando o jogo abrir<small>Libera toda a memória dele para o jogo</small></span><input id="fechar-jogar" type="checkbox" class="chave"></label>
+    <div class="linha"><span>Pasta Jecagem<small>Cada versão tem a sua, com mundos, texturas e mods</small></span><button class="leve" id="pasta">Abrir pasta</button></div>
+  </section>
+</main>
+
+<footer>
+  <button id="escolher" title="Trocar versão"><span><small>Versão</small><b id="escolhida">...</b></span><svg viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></svg></button>
+  <button class="leve" id="pasta-versao">Abrir pasta</button>
+  <span id="estado" role="status"></span>
+  <button id="cancelar" class="leve" hidden>Cancelar</button>
+  <button id="jogar" disabled><i aria-hidden="true"></i><span id="jogar-texto">Jogar</span></button>
+</footer>
+<div id="aviso" role="alert" hidden><span></span><button class="leve" id="ver-log" hidden>Ver registro</button><button class="leve" id="fechar-aviso">Fechar</button></div>
+<script src="palco.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
